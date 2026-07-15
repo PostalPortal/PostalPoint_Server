@@ -1,0 +1,4 @@
+#!/bin/bash
+
+cd /usr/lib/postalpoint-server
+/usr/bin/node main.js "${@}"

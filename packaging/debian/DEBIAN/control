@@ -1,0 +1,12 @@
+Package: postalpoint-server
+Version: VERSION
+Installed-Size: INSTALLSIZE
+Maintainer: PostalPortal LLC <contact@postalportal.net>
+Section: misc
+Homepage: https://postalpoint.app
+Priority: optional
+Depends: node | nodejs, sqlite3
+Description: PostalPoint(r) database server
+ A headless database server for PostalPoint Retail systems to connect to,
+ so you don't need to keep that program open at all times on a host PC.
+Architecture: all

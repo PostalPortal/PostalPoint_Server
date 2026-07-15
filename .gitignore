@@ -1,0 +1,8 @@
+
+packaging/out/
+src/node_modules/
+
+# Created by local testing
+postalpoint.db
+
+nbproject/private/

@@ -1,0 +1,26 @@
+{
+    "name": "PostalPoint_Server",
+    "version": "1.0.0",
+    "type": "module",
+    "keywords": [
+        "sqlite",
+        "database",
+        "server",
+        "postalpoint",
+        "shipping",
+        "point of sale",
+        "pos"
+    ],
+    "installsource": "source",
+    "author": "PostalPortal LLC",
+    "contributors": [],
+    "dependencies": {
+        "bonjour-service": "^1.4.2",
+        "mariadb": "^3.5.3",
+        "sqlite": "^5.1.1",
+        "sqlite-snap": "https://source.netsyms.com/PostalPortal/node-sqlite-snap/releases/download/postalpoint-pin/node-sqlite-snap-main.tar.gz",
+        "sqlite3": "^6.0.1",
+        "toml": "^4.1.2",
+        "toml-patch": "^0.2.3"
+    }
+}
