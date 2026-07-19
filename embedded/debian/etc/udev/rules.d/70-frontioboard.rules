@@ -1,0 +1,2 @@
+SUBSYSTEM=="tty", KERNELS=="fdd50000.serial", SYMLINK+="ttyFRONTIOBOARD", GROUP="dialout", MODE="0660", \
+  RUN+="/bin/stty -F /dev/%k 9600 cs8 -cstopb -parenb -crtscts -hupcl raw -echo min 0 time 10" 

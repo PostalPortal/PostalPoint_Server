@@ -12,10 +12,15 @@ import {getDatabaseConnection, getDatabaseLockStatus, setDatabaseLock, waitForLo
 import {shortuuid, readFile} from "./util.js";
 import {getSetting, setSetting, loadSettingsFromFile, saveSettingsToFile} from "./settings.js";
 import {getPage} from "./pages.js";
-import {setDisplayText, waitForButtonPress, drawProgressBar} from "./hardware.js";
+import {setDisplay, sendHeartbeat, waitForButtonPress, setIdleDisplay} from "./hardware.js";
 
 import Bonjour from 'bonjour-service';
 import * as http from 'http';
+
+setInterval(sendHeartbeat, 5000);
+sendHeartbeat();
+
+setDisplay("Starting Up...", 70);
 
 await loadSettingsFromFile();
 
@@ -43,6 +48,13 @@ var server = null;
 const bonjour = new Bonjour();
 var clientIPBlacklist = {};
 
+/**
+ * While true, the idle screen text won't be sent to the IO board.
+ * @type Boolean
+ */
+var messageDisplayed = false;
+
+
 try {
     var db = await getDatabaseConnection();
 } catch (ex) {
@@ -55,8 +67,11 @@ try {
  * @returns {undefined}
  */
 async function shutdown() {
+    setDisplay(`Shutting down...`);
     bonjour.unpublishAll();
     await saveSettingsToFile();
+    await db.close();
+    setDisplay(`System Offline.`);
     process.exit(0);
 }
 
@@ -213,6 +228,7 @@ async function initPostalPointHTTPServer() {
             // Start server listening
             try {
                 server.listen(serverPort, bindAddress, function () {
+                    setDisplay("Starting Up...", 90);
                     console.log(`HTTP server listening on ${bindAddress}:${serverPort}`);
                     // Advertise on local network
                     try {
@@ -227,6 +243,13 @@ async function initPostalPointHTTPServer() {
                                 id: "postalpoint"
                             }
                         });
+                        setDisplay("Starting Up...", 100);
+
+                        setInterval(function () {
+                            if (!messageDisplayed) {
+                                setIdleDisplay();
+                            }
+                        }, 1000);
                     } catch (ex) {
                         console.error(ex);
                         Sentry.captureException(ex);
@@ -236,6 +259,7 @@ async function initPostalPointHTTPServer() {
                 console.error(`HTTP server could not be started on ${bindAddress}:${serverPort}:`, ex.message);
                 console.error(ex);
                 Sentry.captureException(ex);
+                setDisplay("/!\\ Error!\n\nDatabase server\ncouldn't start.\nContact support.");
             }
             resolve();
         }));
@@ -265,8 +289,9 @@ async function handleRequest(requestType, data, clientNetworkID) {
                     return [{status: "ERR", paired: false, response: "PAIRING_BLOCKED"}, 200, "application/json"];
                 }
                 try {
+                    messageDisplayed = true;
                     console.log(`Starting pairing process with Network ID ${data["postalpoint-lan-key"]} using confirmation code ${data.confirmCode}`);
-                    setDisplayText(`     ${data.confirmCode}     \nPress button if\ncode matches on\nboth devices.`);
+                    setDisplay(`\n${data.confirmCode}\n\nPress button if\ncode matches on\nboth devices.`);
                     var approved = await waitForButtonPress(60);
                     console.log("Pairing approval flow completed, approved: ", approved);
                 } catch (ex) {
@@ -274,12 +299,19 @@ async function handleRequest(requestType, data, clientNetworkID) {
                     console.error("Error during pairing process: " + ex.message);
                     console.error(ex);
                     return [{status: "ERR", paired: false, response: "PAIRING_FAILED"}, 200, "application/json"];
+                } finally {
+                    messageDisplayed = false;
                 }
                 if (approved == true) {
                     // Handle setting being an empty string
                     if (authorizedKeys.length == 1 && authorizedKeys[0].trim() == "") {
                         authorizedKeys = [];
                     }
+                    messageDisplayed = true;
+                    setDisplay(`Pairing\nComplete!`);
+                    setTimeout(() => {
+                        messageDisplayed = false;
+                    }, 5000);
                     console.log(`Pairing approved, adding ${data["postalpoint-lan-key"]} to authorized_keys.`);
                     authorizedKeys.push(data["postalpoint-lan-key"]);
                     setSetting("server.authorized_keys", authorizedKeys.join("\n").trim());

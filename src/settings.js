@@ -4,16 +4,21 @@
 
 import * as TOML from 'toml-patch';
 import {time, readFile, writeFile} from "./util.js";
-import {existsSync} from "fs";
+import {existsSync} from "node:fs";
 
 var settings = {};
 
 var settingsPath = "";
 const SETTINGS_FILE_LOCATIONS = [
     "/etc/postalpoint-server/config.toml",
+    "/src/postalpoint/config.toml",
     `${process.cwd()}/config.toml`,
     `${import.meta.dirname}/config.toml`
 ];
+
+const EMBEDDED_SYSTEM_FILE_CHECK = "/etc/default/postalpoint-server-embedded";
+
+export const SERVER_IS_EMBEDDED = existsSync(EMBEDDED_SYSTEM_FILE_CHECK);
 
 function getSettingsFilePath() {
     if (settingsPath == "") {
@@ -56,6 +61,9 @@ export function getSetting(name, defaultValue) {
     if (n.length == 1) {
         val = settings[n[0]] ?? defaultValue;
     } else if (n.length == 2) {
+        if (typeof settings[n[0]] == "undefined") {
+            return defaultValue;
+        }
         val = settings[n[0]][n[1]] ?? defaultValue;
     }
     if (typeof defaultValue != "undefined" && typeof val == "undefined") {
@@ -69,6 +77,9 @@ export function setSetting(name, value) {
     if (n.length == 1) {
         settings[n[0]] = value;
     } else if (n.length == 2) {
+        if (typeof settings[n[0]] == "undefined") {
+            settings[n[0]] = {};
+        }
         settings[n[0]][n[1]] = value;
     }
 }

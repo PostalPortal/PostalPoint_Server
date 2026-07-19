@@ -1,7 +1,10 @@
 #!/bin/sh
+set -e
+
+UNIT=postalpoint-server.service
 
 case "$1" in
-  install|upgrade)
+  configure)
 
   # If the package has default file it could be sourced, so that
   # the local admin can overwrite the defaults
@@ -16,46 +19,78 @@ case "$1" in
   [ -z "$SERVER_GROUP" ] && SERVER_GROUP=postalpoint
 
   # Groups that the user will be added to, if undefined, then none.
-  ADDGROUP=""
+  ADDGROUP="dialout"
 
   # create user to avoid running server as root
   # 1. create group if not existing
-  if ! getent group | grep -q "^$SERVER_GROUP:" ; then
+  if ! getent group "$SERVER_GROUP" >/dev/null; then
      echo -n "Adding group $SERVER_GROUP.."
-     addgroup --quiet --system $SERVER_GROUP 2>/dev/null ||true
+     addgroup --quiet --system "$SERVER_GROUP" 2>/dev/null || true
      echo "..done"
   fi
   # 2. create homedir if not existing
-  test -d $SERVER_HOME || mkdir $SERVER_HOME
+  test -d "$SERVER_HOME" || mkdir -p "$SERVER_HOME"
   # 3. create user if not existing
-  if ! getent passwd | grep -q "^$SERVER_USER:"; then
+  if ! getent passwd "$SERVER_USER" >/dev/null; then
     echo -n "Adding system user $SERVER_USER.."
     adduser --quiet \
             --system \
-            --ingroup $SERVER_GROUP \
+            --ingroup "$SERVER_GROUP" \
             --no-create-home \
             --disabled-password \
-            $SERVER_USER 2>/dev/null || true
+            "$SERVER_USER" 2>/dev/null || true
     echo "..done"
   fi
   # 4. adjust passwd entry
   usermod -c "$SERVER_NAME" \
-          -d $SERVER_HOME   \
-          -g $SERVER_GROUP  \
-             $SERVER_USER
+          -d "$SERVER_HOME" \
+          -g "$SERVER_GROUP" \
+             "$SERVER_USER"
   # 5. adjust file and directory permissions
-  if ! dpkg-statoverride --list $SERVER_HOME >/dev/null
+  if ! dpkg-statoverride --list "$SERVER_HOME" >/dev/null
   then
-      chown -R $SERVER_USER:adm $SERVER_HOME
-      chmod u=rwx,g=rxs,o= $SERVER_HOME
+      chown -R "$SERVER_USER":"$SERVER_GROUP" "$SERVER_HOME"
+      chmod u=rwx,g=rxs,o= "$SERVER_HOME"
   fi
+  chown -R "$SERVER_USER":"$SERVER_GROUP" "/etc/postalpoint-server"
   # 6. Add the user to the ADDGROUP group
-  if test -n $ADDGROUP
+  if [ -n "$ADDGROUP" ]
   then
-      if ! groups $SERVER_USER | cut -d: -f2 | \
-         grep -qw $ADDGROUP; then
-           adduser $SERVER_USER $ADDGROUP
+      if ! groups "$SERVER_USER" | cut -d: -f2 | grep -qw "$ADDGROUP"; then
+           adduser "$SERVER_USER" "$ADDGROUP"
+      fi
+  fi
+
+  # 7. systemd unit registration
+  # Requires: Depends: init-system-helpers (>= 1.51)
+  if [ -x /usr/bin/deb-systemd-helper ]; then
+      deb-systemd-helper unmask "$UNIT" >/dev/null || true
+      # Honour a previous manual disable across upgrades
+      if deb-systemd-helper --quiet was-enabled "$UNIT"; then
+          deb-systemd-helper enable "$UNIT" >/dev/null || true
+      else
+          deb-systemd-helper update-state "$UNIT" >/dev/null || true
+      fi
+  fi
+
+  if [ -d /run/systemd/system ]; then
+      systemctl --system daemon-reload >/dev/null || true
+      if [ -n "$2" ]; then
+          # $2 is the previously configured version: this is an upgrade
+          deb-systemd-invoke restart "$UNIT" >/dev/null || true
+      else
+          deb-systemd-invoke start "$UNIT" >/dev/null || true
       fi
   fi
   ;;
+
+  abort-upgrade|abort-remove|abort-deconfigure)
+  ;;
+
+  *)
+  echo "postinst called with unknown argument \`$1'" >&2
+  exit 1
+  ;;
 esac
+
+exit 0

@@ -23,7 +23,7 @@ block_pairing = false
 
 [database]
 # Path to the folder containing the SQLite database file.
-folder = "/postalpoint/database"
+folder = "/srv/postalpoint/database"
 # Filename to use for the SQLite database inside db_folder.
 filename = "postalpoint.db"
 # Path to use for the database if the db_folder doesn't exist.
@@ -32,6 +32,11 @@ path = "/var/lib/postalpoint-server/postalpoint.db"
 
 [backup]
 # Folder to place automatic backups/snapshots of the database.
-folder = "/postalpoint/backups"
+folder = "/srv/postalpoint/backups"
 # Copy the database to the backup_folder every X hours
 interval = 8
+
+[embedded]
+# Options used when running on an embedded system with purpose-built hardware.
+# UART TTY for the display and pairing button microcontroller
+ioboard_tty = "/dev/ttyFRONTIOBOARD"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Update screen on front IO board
+BindsTo=dev-ttyFRONTIOBOARD.device
+After=dev-ttyfRONTIOBOARD.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'printf "HEART\r\n" > /dev/ttyFRONTIOBOARD; sleep 0.2; printf "PMSG:025:Starting Up...\r\n" > /dev/ttyFRONTIOBOARD'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+# If this file exists, postalpoint-server will run in embedded mode.
+POSTALPOINT_EMBEDDED=1

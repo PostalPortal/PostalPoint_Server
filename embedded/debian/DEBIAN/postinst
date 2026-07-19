@@ -1,0 +1,65 @@
+#!/bin/sh
+
+set -e
+
+ENVFILE=/boot/armbianEnv.txt
+KEY=user_overlays
+TOKEN=overlay-uart0
+armbianenv_add() {
+    if [ ! -f "$ENVFILE" ]; then
+        echo "postinst: $ENVFILE not found; not registering $TOKEN." >&2
+        return 0
+    fi
+
+    tmp=$(mktemp "${ENVFILE}.dpkg-tmp.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT INT TERM
+
+    awk -v key="$KEY" -v tok="$TOKEN" '
+        { sub(/\r$/, "") }
+        $0 ~ "^[ \t]*" key "=" {
+            found = 1
+            n = split(substr($0, index($0, "=") + 1), a, /[ \t]+/)
+            out = ""; have = 0
+            for (i = 1; i <= n; i++) {
+                if (a[i] == "") continue
+                if (a[i] == tok) have = 1
+                out = (out == "" ? a[i] : out " " a[i])
+            }
+            if (!have) out = (out == "" ? tok : out " " tok)
+            print key "=" out
+            next
+        }
+        { print }
+        END { if (!found) print key "=" tok }
+    ' "$ENVFILE" > "$tmp"
+
+    if cmp -s "$tmp" "$ENVFILE"; then
+        rm -f "$tmp"
+        trap - EXIT INT TERM
+        return 0
+    fi
+
+    # /boot may be vfat on some layouts; don't fail on mode/owner ops
+    chmod --reference="$ENVFILE" "$tmp" 2>/dev/null || chmod 0644 "$tmp" || true
+    chown --reference="$ENVFILE" "$tmp" 2>/dev/null || true
+
+    cp -a "$ENVFILE" "${ENVFILE}.pp-bak" 2>/dev/null || true
+    mv -f "$tmp" "$ENVFILE"
+    sync
+
+    trap - EXIT INT TERM
+    echo "postinst: added $TOKEN to $KEY in $ENVFILE (reboot required)."
+}
+
+case "$1" in
+   configure)
+    # Add overlay to enable GPIO UART0 pins
+    armbianenv_add
+    
+    if [ -d /run/systemd/system ]; then
+      systemctl --system daemon-reload >/dev/null || true
+    fi
+    ;;
+  install|upgrade)
+    ;;
+esac

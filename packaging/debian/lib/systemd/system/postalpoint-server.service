@@ -1,0 +1,60 @@
+[Unit]
+Description=PostalPoint Server
+Documentation=https://postalpoint.app/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=postalpoint
+Group=postalpoint
+
+EnvironmentFile=-/etc/default/postalpoint-server
+WorkingDirectory=/var/lib/postalpoint-server
+ExecStart=/usr/bin/postalpoint-server
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+KillMode=mixed
+
+# Journal gets stdout/stderr
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=postalpoint-server
+
+# --- Hardening ---
+# Managed state dir: systemd creates/chowns /var/lib/postalpoint-server
+StateDirectory=postalpoint-server
+StateDirectoryMode=0750
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+ReadWritePaths=/etc/postalpoint-server
+ConfigurationDirectory=postalpoint-server
+ConfigurationDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

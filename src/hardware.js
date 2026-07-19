@@ -1,43 +1,164 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/ClientSide/javascript.js to edit this template
- */
+
+import {SERVER_IS_EMBEDDED, getSetting} from "./settings.js";
+import {writeFile, formatTimestamp} from "./util.js";
+
+import {networkInterfaces} from "node:os";
+import fs from 'node:fs';
+import tty from 'node:tty';
+
 
 /**
  * Set lines of text on the display. Max 16 chars per line.
  * @param {string} textLines "line1\nline2", etc
+ * @param {number} progressPercentage number from 0-100 for how full the progress bar should be.
  */
-export function setDisplayText(textLines) {
-    console.info("Displaying lines on screen: ", textLines);
-}
-
-/**
- * Render a progress bar on the bottom edge of the display.
- * Set percentage to zero to hide it.
- * @param {number} percentage 1-100
- */
-export function drawProgressBar(percentage = 0) {
-    console.info("Setting bar percentage to ", textLines);
-}
-
-/**
- * Returns a promise that resolves when the hardware button is pressed.
- * @returns {Promise} Resolves to true if pressed, false if timeout reached.
- */
-export async function waitForButtonPress(timeout = 60) {
-    var wait = async function (s) {
-        return new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('timeout')), s * 1000);
-        });
-    };
-    var simpress = async function (s) {
-        return new Promise((resolve, reject) => {
-            setTimeout(() => resolve(true), s * 1000);
-        });
+export async function setDisplay(textLines, progressPercentage = 0, logToConsole = true) {
+    if (!SERVER_IS_EMBEDDED) {
+        return;
     }
-    var result = await Promise.race([
-        wait(timeout),
-        simpress(5)        // TODO: Wait for button press
-    ]);
-    return result;
+    progressPercentage = Math.round(progressPercentage).toString().padStart(3, " ");
+    var msg = `PMSG:${progressPercentage}:${textLines}`;
+    if (logToConsole) {
+        console.log("Sending to display:", msg);
+    }
+    try {
+        await writeFile(getSetting("embedded.ioboard_tty", "/dev/ttyFRONTIOBOARD"), msg);
+    } catch (ex) {
+        console.error(ex);
+    }
+}
+
+export async function sendHeartbeat() {
+    if (!SERVER_IS_EMBEDDED) {
+        return;
+    }
+    try {
+        await writeFile(getSetting("embedded.ioboard_tty", "/dev/ttyFRONTIOBOARD"), `HEART`);
+    } catch (ex) {
+        console.error(ex);
+    }
+}
+
+/**
+ * Sends an idle status display message to the IO.
+ * @returns {undefined}
+ */
+export function setIdleDisplay() {
+    if (!SERVER_IS_EMBEDDED) {
+        return;
+    }
+    var nets = networkInterfaces();
+    var ips = [];
+    for (var key in nets) {
+        for (var i = 0; i < nets[key].length; i++) {
+            let n = nets[key][i];
+            if (n.internal) {
+                continue;
+            }
+            if (n.family != "IPv4") {
+                continue;
+            }
+            ips.push(n.address);
+        }
+    }
+    if (ips.length == 0) {
+        setDisplay("No Network\nDetected\n\nCheck Ethernet\ncable and\nrouter.", 0, false);
+    } else if (ips.length == 1) {
+        setDisplay(`System Online\n\nIP Address:\n${ips[0]}\n\n${formatTimestamp("M d H:i:s")}`, 0, false);
+    } else if (ips.length > 1) {
+        setDisplay(`System Online\nIP Addresses:\n${ips[0]}\n${ips[1]}\n\n${formatTimestamp("M d H:i:s")}`, 0, false);
+    }
+}
+
+/**
+ * Returns a promise that resolves when the hardware button is pressed, or throws/rejects if there's a timeout.
+ */
+export async function waitForButtonPress(timeout = 60, token = 'BTN1') {
+    if (!SERVER_IS_EMBEDDED) {
+        const e = new Error("Not running on an embedded server system; hardware pairing button not available.");
+        e.code = 'ENOIOBOARD';
+        throw e;
+    }
+
+    const path = getSetting("embedded.ioboard_tty", "/dev/ttyFRONTIOBOARD");
+
+    let fd;
+    try {
+        fd = fs.openSync(
+                path,
+                fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK
+                );
+    } catch (err) {
+        const e = new Error(`IO board port ${path} unavailable: ${err.code || err.message}`);
+        e.code = 'ENOIOBOARD';
+        throw e;
+    }
+
+    return new Promise((resolve, reject) => {
+        let stream = null;
+        let timer = null;
+        let settled = false;
+        let buf = '';
+
+        const finish = (err, value) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            if (stream) {
+                stream.removeAllListeners();
+                stream.destroy();       // closes fd
+            } else {
+                try {
+                    fs.closeSync(fd);
+                } catch { /* ignore */
+                }
+            }
+            if (err) {
+                reject(err);
+            } else {
+                resolve(value);
+            }
+        };
+
+        try {
+            stream = new tty.ReadStream(fd);
+        } catch (err) {
+            const e = new Error(`IO board port ${path} is not a tty: ${err.message}`);
+            e.code = 'ENOIOBOARD';
+            finish(e);
+            return;
+        }
+
+        timer = setTimeout(() => {
+            const e = new Error('timeout');
+            e.code = 'ETIMEDOUT';
+            finish(e);
+        }, timeout * 1000);
+
+        stream.on('data', (chunk) => {
+            buf += chunk.toString('latin1');
+            if (buf.includes(token)) {
+                finish(null, true);
+                return;
+            }
+            // bound the buffer, keeping enough tail to match across chunks
+            if (buf.length > 256) {
+                buf = buf.slice(-(token.length * 2));
+            }
+        });
+
+        stream.on('error', (err) => {
+            const e = new Error(`IO board read error: ${err.message}`);
+            e.code = 'EIOBOARD';
+            finish(e);
+        });
+
+        stream.on('close', () => {
+            const e = new Error('IO board port closed unexpectedly');
+            e.code = 'EIOBOARD';
+            finish(e);
+        });
+    });
 }

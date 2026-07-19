@@ -2,10 +2,10 @@
  Copyright 2024-2026 PostalPortal LLC. All rights reserved.
  */
 
-import * as path from "path";
-import * as os from "os";
-import * as fs from "fs";
-import * as fsp from "fs/promises";
+import * as path from "node:path";
+import * as os from "node:os";
+import * as fs from "node:fs";
+import * as fsp from "node:fs/promises";
 
 /**
  * Run this like `await delay()` to pause an async function for a while.

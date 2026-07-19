@@ -1,0 +1,15 @@
+[Unit]
+Description=Set ownership on PostalPoint data volume
+Requires=srv-postalpoint.mount
+After=srv-postalpoint.mount
+# Only meaningful if the mount actually succeeded
+ConditionPathIsMountPoint=/srv/postalpoint
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/chown postalpoint:postalpoint /srv/postalpoint
+ExecStart=/bin/chmod 0750 /srv/postalpoint
+
+[Install]
+WantedBy=multi-user.target

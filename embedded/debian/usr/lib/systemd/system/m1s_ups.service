@@ -1,0 +1,15 @@
+Description=Check the M1S_UPS status
+After=syslog.target
+
+[Service]
+Type=simple
+
+User=root
+
+WorkingDirectory=/usr/lib/postalpoint-server-embedded/scripts
+
+ExecStart=/bin/bash /usr/lib/postalpoint-server-embedded/scripts/check_ups.sh > /dev/null 2>&1
+ExecStartPre=/bin/sleep 1
+
+[Install]
+WantedBy=multi-user.target

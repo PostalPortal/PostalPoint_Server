@@ -1,5 +1,7 @@
 
+build/
 packaging/out/
+embedded/out/
 src/node_modules/
 
 # Created by local testing

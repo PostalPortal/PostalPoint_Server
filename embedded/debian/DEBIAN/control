@@ -1,0 +1,11 @@
+Package: postalpoint-server-embedded
+Version: VERSION
+Installed-Size: INSTALLSIZE
+Maintainer: PostalPortal LLC <contact@postalportal.net>
+Section: misc
+Homepage: https://postalpoint.app
+Priority: important
+Depends: init-system-helpers (>= 1.54~)
+Description: PostalPoint(r) database server embedded system configuration
+ This package sets up an ODROID M1S to be a dedicated PostalPoint server appliance.
+Architecture: arm64
