@@ -20,7 +20,7 @@ import * as http from 'http';
 setInterval(sendHeartbeat, 5000);
 sendHeartbeat();
 
-setDisplay("Starting Up...", 70);
+await setDisplay("Starting Up...", 50);
 
 await loadSettingsFromFile();
 
@@ -67,12 +67,15 @@ try {
  * @returns {undefined}
  */
 async function shutdown() {
-    setDisplay(`Shutting down...`);
+    await setDisplay(`Shutting down...`);
     bonjour.unpublishAll();
     await saveSettingsToFile();
     await db.close();
-    setDisplay(`System Offline.`);
-    process.exit(0);
+    await setDisplay(`System Offline.`);
+    setTimeout(() => {
+        // Give setDisplay time to finish
+        process.exit(0);
+    }, 100);
 }
 
 process.on('SIGTERM', () => {
@@ -227,8 +230,8 @@ async function initPostalPointHTTPServer() {
 
             // Start server listening
             try {
-                server.listen(serverPort, bindAddress, function () {
-                    setDisplay("Starting Up...", 90);
+                server.listen(serverPort, bindAddress, async function () {
+                    await setDisplay("Starting Up...", 80);
                     console.log(`HTTP server listening on ${bindAddress}:${serverPort}`);
                     // Advertise on local network
                     try {
@@ -243,7 +246,7 @@ async function initPostalPointHTTPServer() {
                                 id: "postalpoint"
                             }
                         });
-                        setDisplay("Starting Up...", 100);
+                        await setDisplay("Starting Up...", 100);
 
                         setInterval(function () {
                             if (!messageDisplayed) {
@@ -259,7 +262,7 @@ async function initPostalPointHTTPServer() {
                 console.error(`HTTP server could not be started on ${bindAddress}:${serverPort}:`, ex.message);
                 console.error(ex);
                 Sentry.captureException(ex);
-                setDisplay("/!\\ Error!\n\nDatabase server\ncouldn't start.\nContact support.");
+                await setDisplay("/!\\ Error!\n\nDatabase server\ncouldn't start.\nContact support.");
             }
             resolve();
         }));
@@ -291,7 +294,7 @@ async function handleRequest(requestType, data, clientNetworkID) {
                 try {
                     messageDisplayed = true;
                     console.log(`Starting pairing process with Network ID ${data["postalpoint-lan-key"]} using confirmation code ${data.confirmCode}`);
-                    setDisplay(`\n${data.confirmCode}\n\nPress button if\ncode matches on\nboth devices.`);
+                    await setDisplay(`\n${data.confirmCode}\n\nPress button if\ncode matches on\nboth devices.`);
                     var approved = await waitForButtonPress(60);
                     console.log("Pairing approval flow completed, approved: ", approved);
                 } catch (ex) {
@@ -308,7 +311,7 @@ async function handleRequest(requestType, data, clientNetworkID) {
                         authorizedKeys = [];
                     }
                     messageDisplayed = true;
-                    setDisplay(`Pairing\nComplete!`);
+                    await setDisplay(`Pairing\nComplete!`);
                     setTimeout(() => {
                         messageDisplayed = false;
                     }, 5000);
