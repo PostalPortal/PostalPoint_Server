@@ -75,6 +75,8 @@ chmod 644 debian/etc/postalpoint-server/config.toml
 
 chmod 755 debian/usr/bin/postalpoint-server
 chown root:root debian/usr/bin/postalpoint-server
+chmod 755 debian/usr/bin/postalpoint-cli
+chown root:root debian/usr/bin/postalpoint-cli
 
 chmod 755 debian/DEBIAN/{postinst,postrm,prerm}
 

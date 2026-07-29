@@ -1,0 +1,4 @@
+#!/bin/bash
+
+cd /usr/lib/postalpoint-server
+exec node --import "./sentry.mjs" "./cli.js" "${@}"

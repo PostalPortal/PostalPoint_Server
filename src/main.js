@@ -16,6 +16,8 @@ import {setDisplay, sendHeartbeat, waitForButtonPress, setIdleDisplay} from "./h
 
 import Bonjour from 'bonjour-service';
 import * as http from 'http';
+import net from "net";
+import * as fs from "node:fs";
 
 setInterval(sendHeartbeat, 5000);
 sendHeartbeat();
@@ -25,6 +27,7 @@ await setDisplay("Starting Up...", 50);
 await loadSettingsFromFile();
 
 var serverName = getSetting("server.name", "");
+var serverUnixSocket = getSetting("server.socket", "/tmp/postalpoint-server.socket");
 var serverPort = getSetting("server.port", POSTALPOINT_DEFAULT_PORT) * 1;
 if (serverPort == 0 || isNaN(serverPort)) {
     serverPort = POSTALPOINT_DEFAULT_PORT;
@@ -45,6 +48,7 @@ try {
 }
 
 var server = null;
+var socketServer = null;
 const bonjour = new Bonjour();
 var clientIPBlacklist = {};
 
@@ -66,15 +70,30 @@ try {
  * Graceful shutdown
  * @returns {undefined}
  */
-async function shutdown() {
+async function shutdown(exitCode = 0) {
     await setDisplay(`Shutting down...`);
     bonjour.unpublishAll();
     await saveSettingsToFile();
     await db.close();
     await setDisplay(`System Offline.`);
+    await (async () => {
+        return new Promise((resolve) => {
+            for (var i in socketClients) {
+                socketClients[i].destroy();
+            }
+            socketServer.close(() => {
+                resolve();
+            });
+        });
+    });
+    try {
+        fs.rmSync(serverUnixSocket);
+    } catch (ex) {
+        console.error(ex);
+    }
     setTimeout(() => {
         // Give setDisplay time to finish
-        process.exit(0);
+        process.exit(exitCode);
     }, 100);
 }
 
@@ -87,6 +106,74 @@ process.on('SIGINT', () => {
     console.log('SIGINT signal received, shutting down.');
     shutdown();
 });
+
+var pairingRequestInfo = null;
+
+function setPairingRequestInfo(info) {
+    pairingRequestInfo = info;
+}
+
+function getPairingRequestInfo() {
+    return pairingRequestInfo;
+}
+
+var socketClients = [];
+
+function initSocketControlServer() {
+    socketServer = net.createServer();
+
+    socketServer.on('connection', (socket) => {
+        socketClients.push(socket);
+        console.log('CLI client connected');
+
+        socket.on('data', (data) => {
+            const message = JSON.parse(data.toString());
+
+            var response = {status: "ERROR", responseTo: message.cmd};
+
+            switch (message.cmd) {
+                case "getpairingrequest":
+                    response.info = getPairingRequestInfo();
+                    response.status = "OK";
+                    break;
+                case "approvedenypairing":
+                    //pairingRequestInfo = {code: data.confirmCode, networkid: data["postalpoint-lan-key"], approved: null};
+                    let pi = getPairingRequestInfo();
+                    if (pi != null) {
+                        if (pi.code == message.code && typeof message.approved == "boolean") {
+                            pi.approved = message.approved;
+                            response.status = "OK";
+                            response.message = message.approved ? "Pairing approved" : "Pairing rejected";
+                        } else if (pi.code != message.code) {
+                            response.message = "Pairing code mismatch! Try pairing again. (Did two devices try to pair at the same time?)";
+                        }
+                    } else {
+                        response.message = "No device to pair to! Did the pairing request time out?";
+                    }
+                    break;
+            }
+            socket.write(JSON.stringify(response));
+        });
+
+        socket.on('close', () => {
+            console.log('CLI client disconnected');
+            socketClients.splice(socketClients.indexOf(socket), 1);
+        });
+
+        socket.on('end', () => {
+
+        });
+
+        socket.on('error', (ex) => {
+            console.error("Error with Unix control socket: " + ex.message);
+            shutdown(1);
+        });
+    });
+
+    socketServer.listen(serverUnixSocket, () => {
+        console.log('Control socket listening on', serverUnixSocket);
+    });
+}
 
 async function initPostalPointHTTPServer() {
     if (serverNetworkID == "") {
@@ -262,7 +349,7 @@ async function initPostalPointHTTPServer() {
                 console.error(`HTTP server could not be started on ${bindAddress}:${serverPort}:`, ex.message);
                 console.error(ex);
                 Sentry.captureException(ex);
-                await setDisplay("/!\\ Error!\n\nDatabase server\ncouldn't start.\nContact support.");
+                setDisplay("/!\\ Error!\n\nDatabase server\ncouldn't start.\nContact support.");
             }
             resolve();
         }));
@@ -291,21 +378,30 @@ async function handleRequest(requestType, data, clientNetworkID) {
                     console.log("Rejecting pairing request, block_pairing is enabled in config.");
                     return [{status: "ERR", paired: false, response: "PAIRING_BLOCKED"}, 200, "application/json"];
                 }
+                var approved;
                 try {
                     messageDisplayed = true;
                     console.log(`Starting pairing process with Network ID ${data["postalpoint-lan-key"]} using confirmation code ${data.confirmCode}`);
+                    setPairingRequestInfo({code: data.confirmCode, networkid: data["postalpoint-lan-key"], approved: null});
                     await setDisplay(`\n${data.confirmCode}\n\nPress button if\ncode matches on\nboth devices.`);
-                    var approved = await waitForButtonPress(60);
+                    approved = await waitForButtonPress(60, undefined, () => {
+                        // This function is polled by waitForButtonPress, which is looking for a boolean result to accept/reject the pairing.
+                        return getPairingRequestInfo().approved;
+                    });
                     console.log("Pairing approval flow completed, approved: ", approved);
                 } catch (ex) {
-                    app.dialog.close();
-                    console.error("Error during pairing process: " + ex.message);
-                    console.error(ex);
-                    return [{status: "ERR", paired: false, response: "PAIRING_FAILED"}, 200, "application/json"];
+                    if (ex.code != "ETIMEDOUT") {
+                        pairingRequestInfo = null;
+                        console.error("Error during pairing process: " + ex.message);
+                        console.error(ex);
+                        return [{status: "ERR", paired: false, response: "PAIRING_FAILED"}, 200, "application/json"];
+                    }
+                    approved = null;
                 } finally {
                     messageDisplayed = false;
+                    pairingRequestInfo = null;
                 }
-                if (approved == true) {
+                if (approved === true) {
                     // Handle setting being an empty string
                     if (authorizedKeys.length == 1 && authorizedKeys[0].trim() == "") {
                         authorizedKeys = [];
@@ -319,6 +415,9 @@ async function handleRequest(requestType, data, clientNetworkID) {
                     authorizedKeys.push(data["postalpoint-lan-key"]);
                     setSetting("server.authorized_keys", authorizedKeys.join("\n").trim());
                     return [{status: "OK", paired: true, response: "PAIRING_COMPLETE", hostkey: serverNetworkID}, 200, "application/json"];
+                } else if (approved === false) {
+                    console.log("Pairing failed (rejected)");
+                    return [{status: "ERR", paired: false, response: "PAIRING_REJECTED"}, 200, "application/json"];
                 } else {
                     console.log("Pairing failed (timeout)");
                     return [{status: "ERR", paired: false, response: "PAIRING_TIMEOUT"}, 200, "application/json"];
@@ -418,4 +517,5 @@ async function handleRequest(requestType, data, clientNetworkID) {
     throw new Error("404");
 }
 
+initSocketControlServer();
 await initPostalPointHTTPServer();

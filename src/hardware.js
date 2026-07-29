@@ -25,7 +25,7 @@ export async function setDisplay(textLines, progressPercentage = 0, logToConsole
         await writeFile(getSetting("embedded.ioboard_tty", "/dev/ttyFRONTIOBOARD"), msg);
     } catch (ex) {
         console.error(ex);
-    }
+}
 }
 
 export async function sendHeartbeat() {
@@ -72,31 +72,36 @@ export function setIdleDisplay() {
 
 /**
  * Returns a promise that resolves when the hardware button is pressed, or throws/rejects if there's a timeout.
+ * @param {number} timeout=60 - seconds to wait
+ * @param {string} token="BTN1" - look for this code from the IO board
+ * @param {function} checkExternalApprovalFunction=null If not null, is polled, and if it returns a boolean, waitForButtonPress resolves with it.
  */
-export async function waitForButtonPress(timeout = 60, token = 'BTN1') {
-    if (!SERVER_IS_EMBEDDED) {
+export async function waitForButtonPress(timeout = 60, token = 'BTN1', checkExternalApprovalFunction = null) {
+    if (!SERVER_IS_EMBEDDED && typeof checkExternalApprovalFunction != "function") {
         const e = new Error("Not running on an embedded server system; hardware pairing button not available.");
         e.code = 'ENOIOBOARD';
         throw e;
     }
 
+    var fd;
     const path = getSetting("embedded.ioboard_tty", "/dev/ttyFRONTIOBOARD");
-
-    let fd;
-    try {
-        fd = fs.openSync(
-                path,
-                fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK
-                );
-    } catch (err) {
-        const e = new Error(`IO board port ${path} unavailable: ${err.code || err.message}`);
-        e.code = 'ENOIOBOARD';
-        throw e;
+    if (SERVER_IS_EMBEDDED) {
+        try {
+            fd = fs.openSync(
+                    path,
+                    fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK
+                    );
+        } catch (err) {
+            const e = new Error(`IO board port ${path} unavailable: ${err.code || err.message}`);
+            e.code = 'ENOIOBOARD';
+            throw e;
+        }
     }
 
     return new Promise((resolve, reject) => {
         let stream = null;
         let timer = null;
+        let externalInterval = null;
         let settled = false;
         let buf = '';
 
@@ -106,6 +111,7 @@ export async function waitForButtonPress(timeout = 60, token = 'BTN1') {
             }
             settled = true;
             clearTimeout(timer);
+            clearInterval(externalInterval);
             if (stream) {
                 stream.removeAllListeners();
                 stream.destroy();       // closes fd
@@ -122,13 +128,39 @@ export async function waitForButtonPress(timeout = 60, token = 'BTN1') {
             }
         };
 
-        try {
-            stream = new tty.ReadStream(fd);
-        } catch (err) {
-            const e = new Error(`IO board port ${path} is not a tty: ${err.message}`);
-            e.code = 'ENOIOBOARD';
-            finish(e);
-            return;
+        if (SERVER_IS_EMBEDDED) {
+            try {
+                stream = new tty.ReadStream(fd);
+
+                stream.on('data', (chunk) => {
+                    buf += chunk.toString('latin1');
+                    if (buf.includes(token)) {
+                        finish(null, true);
+                        return;
+                    }
+                    // bound the buffer, keeping enough tail to match across chunks
+                    if (buf.length > 256) {
+                        buf = buf.slice(-(token.length * 2));
+                    }
+                });
+
+                stream.on('error', (err) => {
+                    const e = new Error(`IO board read error: ${err.message}`);
+                    e.code = 'EIOBOARD';
+                    finish(e);
+                });
+
+                stream.on('close', () => {
+                    const e = new Error('IO board port closed unexpectedly');
+                    e.code = 'EIOBOARD';
+                    finish(e);
+                });
+            } catch (err) {
+                const e = new Error(`IO board port ${path} is not a tty: ${err.message}`);
+                e.code = 'ENOIOBOARD';
+                finish(e);
+                return;
+            }
         }
 
         timer = setTimeout(() => {
@@ -137,28 +169,13 @@ export async function waitForButtonPress(timeout = 60, token = 'BTN1') {
             finish(e);
         }, timeout * 1000);
 
-        stream.on('data', (chunk) => {
-            buf += chunk.toString('latin1');
-            if (buf.includes(token)) {
-                finish(null, true);
-                return;
+        externalInterval = setInterval(() => {
+            if (typeof checkExternalApprovalFunction == "function") {
+                let resp = checkExternalApprovalFunction();
+                if (resp === true || resp === false) {
+                    finish(null, resp);
+                }
             }
-            // bound the buffer, keeping enough tail to match across chunks
-            if (buf.length > 256) {
-                buf = buf.slice(-(token.length * 2));
-            }
-        });
-
-        stream.on('error', (err) => {
-            const e = new Error(`IO board read error: ${err.message}`);
-            e.code = 'EIOBOARD';
-            finish(e);
-        });
-
-        stream.on('close', () => {
-            const e = new Error('IO board port closed unexpectedly');
-            e.code = 'EIOBOARD';
-            finish(e);
-        });
+        }, 500);
     });
 }
