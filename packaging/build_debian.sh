@@ -19,21 +19,6 @@ cd ../build
 
 rm -r node_modules || true
 
-npm install -g clean-modules
-
-if [ ! -f ~/.local/bin/node-prune ]; then
-    echo "Installing node-prune"
-    mkdir -p ~/.local/bin/
-    mkdir -p tmp
-    wget https://github.com/tj/node-prune/releases/download/v1.0.1/node-prune_1.0.1_linux_amd64.tar.gz -O tmp/nodeprune.tar.gz
-    cd tmp
-    tar -zxvf nodeprune.tar.gz
-    mv node-prune ~/.local/bin/
-    cd ..
-    rm -rf tmp
-fi
-
-
 REAL_UID=$(awk '/^Uid:/{print $2}' /proc/self/status)
 REAL_GID=$(awk '/^Gid:/{print $2}' /proc/self/status)
 
@@ -72,8 +57,20 @@ cd debian/usr/lib/postalpoint-server
 
 echo "Cleaning cruft from node_modules"
 
+npm install -g clean-modules
 clean-modules --yes
-command -v node-prune >/dev/null 2>&1 && node-prune || true
+if [ ! -f ~/.local/bin/node-prune ]; then
+    echo "Installing node-prune"
+    mkdir -p ~/.local/bin/
+    mkdir -p tmp
+    wget https://github.com/tj/node-prune/releases/download/v1.0.1/node-prune_1.0.1_linux_amd64.tar.gz -O tmp/nodeprune.tar.gz
+    cd tmp
+    tar -zxvf nodeprune.tar.gz
+    mv node-prune ~/.local/bin/
+    cd ..
+    rm -rf tmp
+fi
+~/.local/bin/node-prune
 
 sed -i 's/"installsource": "source"/"installsource": "debian"/' package.json
 cd ../../../../
