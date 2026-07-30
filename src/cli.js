@@ -114,11 +114,7 @@ function approveDenyPairing(code, approved = false) {
 var pairModeLoopActive = true;
 
 async function pairMode() {
-    //try {
     await connectClient();
-    //} catch (ex) {
-//        console.error(ex);
-//    }
     console.log("Waiting for incoming pairing requests...");
 
     while (pairModeLoopActive) {
@@ -137,7 +133,8 @@ switch (process.argv[2]) {
         pairMode();
         break;
     default:
-        console.log(`Usage: ${process.argv[1]} [pair]\n\n`);
+        console.log(`Usage: ${process.argv[1]} [pair]\n`);
+        console.log(`Note: You probably need to run this as root (sudo ${process.argv[1]}) for it to work.\n\n`);
         shutdown(4);
         break;
 }

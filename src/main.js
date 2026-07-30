@@ -171,6 +171,7 @@ function initSocketControlServer() {
     });
 
     socketServer.listen(serverUnixSocket, () => {
+        fs.chmodSync(serverUnixSocket, 0o660);
         console.log('Control socket listening on', serverUnixSocket);
     });
 }
