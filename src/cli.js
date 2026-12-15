@@ -76,6 +76,10 @@ client.on('data', (data) => {
             console.log(response.message);
             shutdown();
             break;
+        case "alert":
+            console.log(response.message);
+            shutdown();
+            break;
         default:
             console.error("Got unknown message from server: " + JSON.stringify(response));
             shutdown(2);
@@ -111,6 +115,39 @@ function approveDenyPairing(code, approved = false) {
     }));
 }
 
+/**
+ * Report a problem to the server, which logs it and forwards it to Sentry.
+ * Used by system services such as the embedded SD card backup.
+ *   postalpoint-cli alert <severity> <message> [detail] [--source=NAME] [--key=KEY]
+ */
+async function sendAlert(args) {
+    const opts = {source: "system", key: ""};
+    const positional = [];
+    for (const a of args) {
+        const m = /^--(source|key)=(.*)$/.exec(a);
+        if (m) {
+            opts[m[1]] = m[2];
+        } else {
+            positional.push(a);
+        }
+    }
+    const [severity, message, detail = ""] = positional;
+    if (!severity || !message) {
+        console.log(`Usage: ${process.argv[1]} alert <critical|warning|info> <message> [detail] [--source=NAME] [--key=KEY]\n`);
+        shutdown(4);
+        return;
+    }
+    await connectClient();
+    client.write(JSON.stringify({
+        cmd: "alert",
+        severity: severity,
+        message: message,
+        detail: detail,
+        source: opts.source,
+        key: opts.key
+    }));
+}
+
 var pairModeLoopActive = true;
 
 async function pairMode() {
@@ -132,8 +169,11 @@ switch (process.argv[2]) {
     case "pair":
         pairMode();
         break;
+    case "alert":
+        sendAlert(process.argv.slice(3));
+        break;
     default:
-        console.log(`Usage: ${process.argv[1]} [pair]\n`);
+        console.log(`Usage: ${process.argv[1]} [pair|alert]\n`);
         console.log(`Note: You probably need to run this as root (sudo ${process.argv[1]}) for it to work.\n\n`);
         shutdown(4);
         break;

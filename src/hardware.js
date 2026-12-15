@@ -2,7 +2,7 @@
 import {SERVER_IS_EMBEDDED, getSetting} from "./settings.js";
 import {writeFile, formatTimestamp} from "./util.js";
 
-import {networkInterfaces} from "node:os";
+import {networkInterfaces, uptime} from "node:os";
 import fs from 'node:fs';
 import tty from 'node:tty';
 
@@ -39,6 +39,38 @@ export async function sendHeartbeat() {
     }
 }
 
+const BACKUP_CARD_WARNING = "/!\\ Backup card";
+const BACKUP_STATUS_STALE_MS = 3 * 3600 * 1000;
+var backupCardStatus = {checked: 0, warning: false};
+
+/**
+ * Whether the SD card backup service reports a problem, or hasn't reported in
+ * long enough that its hourly timer has evidently stopped. Read from the status
+ * file the service writes after every run; cached for 30 seconds.
+ * @returns {boolean}
+ */
+function backupCardNeedsAttention() {
+    const file = getSetting("embedded.sd_backup_status", "/var/lib/postalpoint-sd-backup/status.json");
+    if (!file) {
+        return false;
+    }
+    const now = Date.now();
+    if (now - backupCardStatus.checked < 30 * 1000) {
+        return backupCardStatus.warning;
+    }
+    backupCardStatus.checked = now;
+    try {
+        const status = JSON.parse(fs.readFileSync(file, "utf8"));
+        const updated = Date.parse(status.updated);
+        backupCardStatus.warning = status.ok === false || !(now - updated < BACKUP_STATUS_STALE_MS);
+    } catch (ex) {
+        // No status file yet is normal right after first boot; only worry once
+        // the hourly service has had time to run.
+        backupCardStatus.warning = ex.code === "ENOENT" ? uptime() * 1000 > BACKUP_STATUS_STALE_MS : true;
+    }
+    return backupCardStatus.warning;
+}
+
 /**
  * Sends an idle status display message to the IO.
  * @returns {undefined}
@@ -47,6 +79,7 @@ export function setIdleDisplay() {
     if (!SERVER_IS_EMBEDDED) {
         return;
     }
+    const backupWarning = backupCardNeedsAttention();
     var nets = networkInterfaces();
     var ips = [];
     for (var key in nets) {
@@ -61,12 +94,14 @@ export function setIdleDisplay() {
             ips.push(n.address);
         }
     }
+    // The warning takes the place of a blank spacer line, so no screen grows.
+    const spacer = backupWarning ? BACKUP_CARD_WARNING : "";
     if (ips.length == 0) {
-        setDisplay("No Network\nDetected\n\nCheck Ethernet\ncable and\nrouter.", 0, false);
+        setDisplay(`No Network\nDetected\n${spacer}\nCheck Ethernet\ncable and\nrouter.`, 0, false);
     } else if (ips.length == 1) {
-        setDisplay(`System Online\n\nIP Address:\n${ips[0]}\n\n${formatTimestamp("M d H:i:s")}`, 0, false);
+        setDisplay(`System Online\n${spacer}\nIP Address:\n${ips[0]}\n\n${formatTimestamp("M d H:i:s")}`, 0, false);
     } else if (ips.length > 1) {
-        setDisplay(`System Online\nIP Addresses:\n${ips[0]}\n${ips[1]}\n\n${formatTimestamp("M d H:i:s")}`, 0, false);
+        setDisplay(`System Online\nIP Addresses:\n${ips[0]}\n${ips[1]}\n${spacer}\n${formatTimestamp("M d H:i:s")}`, 0, false);
     }
 }
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Manual control of the SD card backup. Try: postalpoint-sd-backup --status
+exec /usr/bin/node /usr/lib/postalpoint-server-embedded/sd-backup/sd-backup.cjs --config /etc/postalpoint-server-embedded/sd-backup.json "$@"

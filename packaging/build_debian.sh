@@ -44,7 +44,7 @@ function clean_exit() {
     sed -i "s/$INSTALLSIZE/INSTALLSIZE/" debian/DEBIAN/control
     sed -i "s/$DEBARCH/ARCH/" debian/DEBIAN/control
     rm -rf debian/usr/lib/postalpoint-server
-	exit 0
+	exit "${1:-0}"
 }
 
 trap "clean_exit" 2
@@ -99,6 +99,6 @@ chmod 755 debian/DEBIAN/{postinst,postrm,prerm}
 
 mkdir -p out
 
-dpkg-deb -b debian "out/$FILENAME"
+dpkg-deb -b debian "out/$FILENAME" || clean_exit 1
 
 clean_exit

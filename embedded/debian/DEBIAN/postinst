@@ -51,13 +51,35 @@ armbianenv_add() {
     echo "postinst: added $TOKEN to $KEY in $ENVFILE (reboot required)."
 }
 
+SD_TIMER=postalpoint-sd-backup.timer
+
 case "$1" in
    configure)
     # Add overlay to enable GPIO UART0 pins
     armbianenv_add
-    
+
+    # Pick up the /dev/ppbackupsd rule without a reboot
+    if command -v udevadm >/dev/null 2>&1; then
+      udevadm control --reload-rules >/dev/null 2>&1 || true
+      udevadm trigger --subsystem-match=block --action=change >/dev/null 2>&1 || true
+    fi
+
+    # Hourly SD card backup. was-enabled defaults to true, so a new install
+    # enables it and a manual disable is honoured across upgrades.
+    if [ -x /usr/bin/deb-systemd-helper ]; then
+      deb-systemd-helper unmask "$SD_TIMER" >/dev/null || true
+      if deb-systemd-helper --quiet was-enabled "$SD_TIMER"; then
+        deb-systemd-helper enable "$SD_TIMER" >/dev/null || true
+      else
+        deb-systemd-helper update-state "$SD_TIMER" >/dev/null || true
+      fi
+    fi
+
     if [ -d /run/systemd/system ]; then
       systemctl --system daemon-reload >/dev/null || true
+      if deb-systemd-helper --quiet is-enabled "$SD_TIMER" 2>/dev/null; then
+        deb-systemd-invoke start "$SD_TIMER" >/dev/null || true
+      fi
     fi
     ;;
   install|upgrade)

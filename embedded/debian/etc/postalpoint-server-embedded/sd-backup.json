@@ -1,0 +1,80 @@
+// /etc/postalpoint-server-embedded/sd-backup.json
+//
+// SD card backup for the PostalPoint Server appliance. JSON with // and /* */
+// comments allowed. Anything left out uses the built-in default shown in
+// sd-backup.cjs.
+//
+// Run `postalpoint-sd-backup --dry-run --verbose` after editing.
+
+{
+  /* ---------------------------------------------------------------- *
+   * What to copy
+   * ---------------------------------------------------------------- */
+  // postalpoint-server snapshots the database into [backup] folder of
+  // /etc/postalpoint-server/config.toml as postalpoint_<time>.db.
+  // "pick": "newest" copies only the latest snapshot.
+  "sources": [
+    {
+      "path": "/srv/postalpoint/backups",
+      "name": "postalpoint",
+      "pick": "newest",
+      "include": ["*.db"]
+    }
+  ],
+
+  /* ---------------------------------------------------------------- *
+   * The card
+   * ---------------------------------------------------------------- */
+  // Created by /etc/udev/rules.d/71-postalpoint-sd-backup.rules for the
+  // microSD slot. Do not use /dev/mmcblk0: on the M1S that is the eMMC.
+  "device": "/dev/ppbackupsd",
+  "mountPoint": "/run/postalpoint-sd-backup/mnt",
+  "filesystem": "exfat",
+  "label": "POSTALPOINT",
+  "destSubdir": "database-backups",
+
+  // Format only a blank card (no partition table, no filesystem). A card
+  // with anything on it raises an alert instead. To reuse one by hand:
+  //     SBS_CONFIRM=yes postalpoint-sd-backup --force-format
+  "formatPolicy": "if-blank",
+
+  // Unmount as soon as each run finishes. Combined with PrivateMounts=yes in
+  // the unit, the card is invisible to the rest of the system between runs.
+  "unmountAfterRun": true,
+
+  /* ---------------------------------------------------------------- *
+   * Retention: free-space driven. The newest copy is never pruned.
+   * ---------------------------------------------------------------- */
+  "minFreePercent": 12,
+  "minFreeBytes": 268435456,
+  "keepMinPerDatabase": 3,
+  "maxAgeDays": 0,
+
+  /* ---------------------------------------------------------------- *
+   * Restore guide written to the card root
+   * ---------------------------------------------------------------- */
+  "serviceName": "PostalPoint Server appliance",
+  // Extra lines printed under SITE-SPECIFIC NOTES, e.g. where the restored
+  // file goes and who to call.
+  "restoreNotes": [],
+
+  /* ---------------------------------------------------------------- *
+   * Card health via sdmon (shipped in this package)
+   * ---------------------------------------------------------------- */
+  "sdmon": {
+    "enabled": true,
+    "command": "/usr/lib/postalpoint-server-embedded/bin/sdmon",
+    "warnPercentUsed": 80,
+    "warnPercentRemaining": 20
+  },
+
+  /* ---------------------------------------------------------------- *
+   * Reporting
+   * ---------------------------------------------------------------- */
+  // Problems go to postalpoint-server, which logs them and sends them to
+  // Sentry. {{...}} values are substituted already shell-quoted. The front
+  // panel warning is driven by statusFile, not by this command.
+  "alertCommand": "/usr/bin/postalpoint-cli alert {{severity}} {{message}} {{detail}} --source=sd-backup --key={{key}}",
+  "alertRepeatHours": 24,
+  "statusFile": "/var/lib/postalpoint-sd-backup/status.json"
+}

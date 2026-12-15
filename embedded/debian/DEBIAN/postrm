@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+SD_TIMER=postalpoint-sd-backup.timer
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = remove ] && [ -x /usr/bin/deb-systemd-helper ]; then
+    deb-systemd-helper mask "$SD_TIMER" >/dev/null || true
+fi
+
+if [ "$1" = purge ]; then
+    if [ -x /usr/bin/deb-systemd-helper ]; then
+        deb-systemd-helper purge "$SD_TIMER" >/dev/null || true
+        deb-systemd-helper unmask "$SD_TIMER" >/dev/null || true
+    fi
+    # State only. The backups on the SD card itself are never touched.
+    rm -rf /var/lib/postalpoint-sd-backup
+fi
+
+exit 0

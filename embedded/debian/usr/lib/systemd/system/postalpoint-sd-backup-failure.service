@@ -1,0 +1,15 @@
+[Unit]
+Description=Report a failed PostalPoint SD card backup run
+# Last-resort report if the main unit dies before it can alert for itself
+# (OOM, timeout, crash). Also marks status.json not-ok for the front panel.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /usr/lib/postalpoint-server-embedded/sd-backup/sd-backup.cjs --config /etc/postalpoint-server-embedded/sd-backup.json --report-failure
+SyslogIdentifier=postalpoint-sd-backup
+StateDirectory=postalpoint-sd-backup
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH

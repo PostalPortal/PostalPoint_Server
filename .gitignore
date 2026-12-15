@@ -8,3 +8,7 @@ src/node_modules/
 postalpoint.db
 
 nbproject/private/
+# Built by embedded/build.sh
+embedded/build/
+embedded/debian/usr/lib/postalpoint-server-embedded/bin/
+embedded/debian/usr/share/doc/postalpoint-server-embedded/sdmon/

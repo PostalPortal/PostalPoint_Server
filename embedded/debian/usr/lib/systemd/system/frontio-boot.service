@@ -1,7 +1,7 @@
 [Unit]
 Description=Update screen on front IO board
 BindsTo=dev-ttyFRONTIOBOARD.device
-After=dev-ttyfRONTIOBOARD.device
+After=dev-ttyFRONTIOBOARD.device
 
 [Service]
 Type=oneshot

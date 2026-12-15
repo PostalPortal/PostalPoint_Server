@@ -1,0 +1,9 @@
+# Stable name for the microSD card used by postalpoint-sd-backup.
+#
+# On the ODROID M1S, /dev/mmcblk0 is the onboard eMMC and the microSD slot is
+# /dev/mmcblk1 (device tree aliases mmc0 = sdhci, mmc1 = sdmmc0). Rather than
+# trusting the number, match the card type the MMC core reports: "SD" for the
+# microSD card, "MMC" for eMMC. The M1S has exactly one SD slot.
+#
+# Check on a unit with:  udevadm info -a -n /dev/mmcblk1 | grep -E 'KERNELS|type'
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="mmcblk[0-9]*", ATTRS{type}=="SD", SYMLINK+="ppbackupsd"

@@ -13,6 +13,8 @@ import {shortuuid, readFile} from "./util.js";
 import {getSetting, setSetting, loadSettingsFromFile, saveSettingsToFile} from "./settings.js";
 import {getPage} from "./pages.js";
 import {setDisplay, sendHeartbeat, waitForButtonPress, setIdleDisplay} from "./hardware.js";
+import {startBackupSchedule} from "./backup.js";
+import * as Sentry from "@sentry/node";
 
 import Bonjour from 'bonjour-service';
 import * as http from 'http';
@@ -127,7 +129,13 @@ function initSocketControlServer() {
         console.log('CLI client connected');
 
         socket.on('data', (data) => {
-            const message = JSON.parse(data.toString());
+                        var message;
+            try {
+                message = JSON.parse(data.toString());
+            } catch (ex) {
+                socket.write(JSON.stringify({status: "ERROR", message: "Malformed request"}));
+                return;
+            }
 
             var response = {status: "ERROR", responseTo: message.cmd};
 
@@ -151,6 +159,26 @@ function initSocketControlServer() {
                         response.message = "No device to pair to! Did the pairing request time out?";
                     }
                     break;
+                case "alert":
+                    // Problem report from a local system service, e.g. the embedded SD card backup.
+                    if (typeof message.message != "string" || message.message.trim() == "") {
+                        response.message = "Alert message is required";
+                        break;
+                    }
+                    let source = String(message.source || "system");
+                    let severity = String(message.severity || "warning");
+                    let detail = String(message.detail || "");
+                    let level = {critical: "error", error: "error", warning: "warning", info: "info"}[severity] ?? "warning";
+                    console.warn(`Alert from ${source} [${severity}]: ${message.message}${detail ? " (" + detail + ")" : ""}`);
+                    Sentry.captureMessage(`${source}: ${message.message}`, {
+                        level: level,
+                        tags: {alert_source: source, alert_key: String(message.key || "")},
+                        extra: {detail: detail},
+                        fingerprint: [source, String(message.key || message.message)]
+                    });
+                    response.status = "OK";
+                    response.message = "Alert recorded";
+                    break;
             }
             socket.write(JSON.stringify(response));
         });
@@ -165,8 +193,9 @@ function initSocketControlServer() {
         });
 
         socket.on('error', (ex) => {
-            console.error("Error with Unix control socket: " + ex.message);
-            shutdown(1);
+            // One misbehaving client (killed mid-write, etc.) must not take the server down.
+            console.error("Error with Unix control socket client: " + ex.message);
+            socket.destroy();
         });
     });
 
@@ -520,3 +549,4 @@ async function handleRequest(requestType, data, clientNetworkID) {
 
 initSocketControlServer();
 await initPostalPointHTTPServer();
+startBackupSchedule();

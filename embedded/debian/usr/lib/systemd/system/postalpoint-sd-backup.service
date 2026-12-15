@@ -1,0 +1,59 @@
+[Unit]
+Description=Copy PostalPoint database backups to the SD card
+Documentation=file:///etc/postalpoint-server-embedded/sd-backup.json
+# Snapshots live on the NVMe data volume; never run against an empty mount point.
+RequiresMountsFor=/srv/postalpoint
+After=srv-postalpoint.mount
+OnFailure=postalpoint-sd-backup-failure.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /usr/lib/postalpoint-server-embedded/sd-backup/sd-backup.cjs --config /etc/postalpoint-server-embedded/sd-backup.json
+SyslogIdentifier=postalpoint-sd-backup
+
+# Copying to a slow SD card can take a while; don't kill it mid-write.
+TimeoutStartSec=3600
+
+# Stay out of the way of the database server.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+# /run/postalpoint-sd-backup: mount point and lock, removed after each run
+RuntimeDirectory=postalpoint-sd-backup
+RuntimeDirectoryMode=0700
+# /var/lib/postalpoint-sd-backup: state (0600) and status.json (0644), which
+# postalpoint-server reads to drive the front-panel warning.
+StateDirectory=postalpoint-sd-backup
+StateDirectoryMode=0755
+
+# --- Why the card is hard to destroy ---------------------------------
+# PrivateMounts=yes gives this unit its own mount namespace with propagation
+# turned off. The SD card is mounted only inside this short-lived service:
+# no other process, including a root shell running `rm -rf /`, can see the
+# mount point while the copy runs. When the unit exits the namespace is torn
+# down, so for roughly 59 minutes of every hour the card is not part of any
+# mounted filesystem. The script also unmounts explicitly (unmountAfterRun).
+PrivateMounts=yes
+
+# Mounting needs CAP_SYS_ADMIN and real /dev access, so PrivateDevices and a
+# closed DevicePolicy are deliberately not set. Node's JIT needs W+X memory,
+# so MemoryDenyWriteExecute stays off (as in postalpoint-server.service).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictNamespaces=~user pid net uts ipc cgroup
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount @raw-io
+SystemCallErrorNumber=EPERM
+# DAC_READ_SEARCH/OVERRIDE: read the 0750 postalpoint-owned snapshot folder
+# and reach the server's admin socket for alerts.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_MKNOD
